@@ -23,7 +23,7 @@ export default async function ProtectedLayout({
   const teams = istAdmin
     ? await prisma.team.findMany({ orderBy: { bezeichnung: "asc" } })
     : await prisma.team.findMany({
-        where: { rechte: { some: { nutzerId } } },
+        where: { teamRechte: { some: { nutzerId } } },
         orderBy: { bezeichnung: "asc" },
       });
 
