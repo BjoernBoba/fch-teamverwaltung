@@ -4,11 +4,12 @@
 
 "use client";
 
-import { useState } from "react";
+import { useState, Suspense } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-export default function LoginSeite() {
+// useSearchParams() muss in einer eigenen Komponente mit Suspense-Wrapper liegen
+function LoginFormular() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -41,6 +42,75 @@ export default function LoginSeite() {
   }
 
   return (
+    <div className="w-full max-w-sm">
+
+      {/* Mobiler Header (nur auf kleinen Screens) */}
+      <div className="lg:hidden text-center mb-8">
+        <h1 className="text-2xl font-bold text-[#2D3A3B]">FC 08 Homburg</h1>
+        <p className="text-[#88BF72] font-semibold">Teamverwaltung</p>
+      </div>
+
+      <h2 className="text-2xl font-bold text-[#2D3A3B] mb-1">Anmelden</h2>
+      <p className="text-gray-500 text-sm mb-8">Bitte melde dich mit deinen Zugangsdaten an.</p>
+
+      <form onSubmit={handleSubmit} className="space-y-5">
+
+        {/* Benutzername */}
+        <div>
+          <label htmlFor="username" className="block text-sm font-medium text-gray-700 mb-1">
+            Benutzername
+          </label>
+          <input
+            id="username"
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+            autoComplete="username"
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#88BF72] focus:border-[#88BF72]"
+            placeholder="Benutzername eingeben"
+          />
+        </div>
+
+        {/* Passwort */}
+        <div>
+          <label htmlFor="passwort" className="block text-sm font-medium text-gray-700 mb-1">
+            Passwort
+          </label>
+          <input
+            id="passwort"
+            type="password"
+            value={passwort}
+            onChange={(e) => setPasswort(e.target.value)}
+            required
+            autoComplete="current-password"
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#88BF72] focus:border-[#88BF72]"
+            placeholder="Passwort eingeben"
+          />
+        </div>
+
+        {/* Fehlermeldung */}
+        {fehler && (
+          <p className="text-red-600 text-sm bg-red-50 px-3 py-2 rounded-lg border border-red-200">
+            {fehler}
+          </p>
+        )}
+
+        {/* Anmelden-Button im FCH-Grün */}
+        <button
+          type="submit"
+          disabled={laedt}
+          className="w-full py-2.5 px-4 bg-[#88BF72] hover:bg-[#79af63] text-white font-semibold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {laedt ? "Wird angemeldet..." : "Anmelden"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+export default function LoginSeite() {
+  return (
     <div className="min-h-screen flex">
 
       {/* Linke Seite – dunkles FCH-Panel */}
@@ -60,70 +130,10 @@ export default function LoginSeite() {
 
       {/* Rechte Seite – Login-Formular */}
       <div className="flex-1 flex items-center justify-center bg-gray-50 p-8">
-        <div className="w-full max-w-sm">
-
-          {/* Mobiler Header (nur auf kleinen Screens) */}
-          <div className="lg:hidden text-center mb-8">
-            <h1 className="text-2xl font-bold text-[#2D3A3B]">FC 08 Homburg</h1>
-            <p className="text-[#88BF72] font-semibold">Teamverwaltung</p>
-          </div>
-
-          <h2 className="text-2xl font-bold text-[#2D3A3B] mb-1">Anmelden</h2>
-          <p className="text-gray-500 text-sm mb-8">Bitte melde dich mit deinen Zugangsdaten an.</p>
-
-          <form onSubmit={handleSubmit} className="space-y-5">
-
-            {/* Benutzername */}
-            <div>
-              <label htmlFor="username" className="block text-sm font-medium text-gray-700 mb-1">
-                Benutzername
-              </label>
-              <input
-                id="username"
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                required
-                autoComplete="username"
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#88BF72] focus:border-[#88BF72]"
-                placeholder="Benutzername eingeben"
-              />
-            </div>
-
-            {/* Passwort */}
-            <div>
-              <label htmlFor="passwort" className="block text-sm font-medium text-gray-700 mb-1">
-                Passwort
-              </label>
-              <input
-                id="passwort"
-                type="password"
-                value={passwort}
-                onChange={(e) => setPasswort(e.target.value)}
-                required
-                autoComplete="current-password"
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#88BF72] focus:border-[#88BF72]"
-                placeholder="Passwort eingeben"
-              />
-            </div>
-
-            {/* Fehlermeldung */}
-            {fehler && (
-              <p className="text-red-600 text-sm bg-red-50 px-3 py-2 rounded-lg border border-red-200">
-                {fehler}
-              </p>
-            )}
-
-            {/* Anmelden-Button im FCH-Grün */}
-            <button
-              type="submit"
-              disabled={laedt}
-              className="w-full py-2.5 px-4 bg-[#88BF72] hover:bg-[#79af63] text-white font-semibold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {laedt ? "Wird angemeldet..." : "Anmelden"}
-            </button>
-          </form>
-        </div>
+        {/* Suspense erforderlich wegen useSearchParams() */}
+        <Suspense>
+          <LoginFormular />
+        </Suspense>
       </div>
     </div>
   );
