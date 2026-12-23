@@ -1,0 +1,5 @@
+-- CreateEnum
+CREATE TYPE "SpielTyp" AS ENUM ('MEISTERSCHAFT', 'POKAL', 'FREUNDSCHAFT', 'SONSTIGES');
+
+-- AlterTable
+ALTER TABLE "spiele" ADD COLUMN     "spielTyp" "SpielTyp" NOT NULL DEFAULT 'MEISTERSCHAFT';

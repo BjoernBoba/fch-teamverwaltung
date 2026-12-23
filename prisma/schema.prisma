@@ -1,0 +1,464 @@
+// =============================================================
+// Prisma Schema – FCH Teamverwaltung
+// Datenbank: PostgreSQL (z.B. Neon.tech)
+// =============================================================
+
+// Der Prisma-Client wird generiert und im Projekt bereitgestellt
+generator client {
+  provider = "prisma-client"
+  output   = "../app/generated/prisma"
+}
+
+// Datenbankverbindung wird in prisma7.config.ts über DATABASE_URL konfiguriert (Prisma 7)
+datasource db {
+  provider = "postgresql"
+}
+
+// =============================================================
+// NUTZER & AUTHENTIFIZIERUNG
+// =============================================================
+
+// Jeder Nutzer loggt sich mit username + passwort ein.
+// istAdmin = true bedeutet voller Zugriff auf alles (Nutzerverwaltung, Saisons/Teams anlegen).
+model Nutzer {
+  id             Int         @id @default(autoincrement())
+  username       String      @unique           // eindeutiger Anmeldename
+  passwortHash   String                        // mit bcrypt gehashtes Passwort (nie Klartext speichern)
+  vorname        String
+  nachname       String
+  istAdmin       Boolean     @default(false)   // normale Nutzer sind kein Admin
+  erstelltAm     DateTime    @default(now())
+  aktualisiertAm DateTime    @updatedAt
+
+  // Ein Nutzer kann Rechte für mehrere Teams haben
+  teamRechte TeamRecht[]
+
+  @@map("nutzer")
+}
+
+// Rechte eines Nutzers für ein bestimmtes Team.
+// Ein Nutzer kann für verschiedene Teams unterschiedliche Rechte haben.
+model TeamRecht {
+  id            Int      @id @default(autoincrement())
+  nutzerId      Int
+  teamId        Int
+  kannLesen     Boolean  @default(true)   // darf Daten des Teams sehen
+  kannSchreiben Boolean  @default(false)  // darf Daten des Teams bearbeiten
+
+  erstelltAm DateTime @default(now())
+
+  // Verknüpfungen
+  nutzer Nutzer @relation(fields: [nutzerId], references: [id], onDelete: Cascade) // Recht wird gelöscht wenn Nutzer gelöscht wird
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)   // Recht wird gelöscht wenn Team gelöscht wird
+
+  // Pro Nutzer+Team darf es nur einen Eintrag geben
+  @@unique([nutzerId, teamId])
+  @@map("team_rechte")
+}
+
+// =============================================================
+// SAISON & TEAM
+// =============================================================
+
+// Eine Saison entspricht einem Fußball-Spieljahr (z.B. "2026/27").
+// Nur Admins können Saisons anlegen.
+model Saison {
+  id          Int    @id @default(autoincrement())
+  bezeichnung String @unique // z.B. "2026/27"
+  startJahr   Int            // z.B. 2026 (für Sortierung/Filterung)
+
+  erstelltAm DateTime @default(now())
+
+  // Eine Saison hat mehrere Teams
+  teams Team[]
+
+  @@map("saisons")
+}
+
+// Ein Team gehört immer zu genau einer Saison.
+// Beispiel: Saison "2026/27", Bezeichnung "U15", Jahrgang 2012
+// Nur Admins können Teams anlegen.
+model Team {
+  id          Int    @id @default(autoincrement())
+  saisonId    Int
+  bezeichnung String // z.B. "U15", "U13"
+  jahrgang    Int    // Geburtsjahr der Spieler, z.B. 2012
+
+  erstelltAm     DateTime @default(now())
+  aktualisiertAm DateTime @updatedAt
+
+  // Verknüpfungen
+  saison             Saison               @relation(fields: [saisonId], references: [id], onDelete: Restrict)   // Saison kann nicht gelöscht werden solange Teams existieren
+  teamRechte         TeamRecht[]
+  teamSpieler        TeamSpieler[]
+  trainingseinheiten Trainingseinheit[]
+  spiele             Spiel[]
+  // Teamspezifische Schwerpunkte/Techniken (teamId gesetzt = nur für dieses Team)
+  schwerpunkte       Trainingsschwerpunkt[]
+  techniken          Technik[]
+
+  @@map("teams")
+}
+
+// =============================================================
+// SPIELER
+// =============================================================
+
+// Ein Spieler kann in mehreren Teams auftauchen (z.B. U15-Spieler trainiert manchmal bei U16 mit).
+// Der Jahrgang leitet sich aus dem Geburtsdatum ab.
+model Spieler {
+  id             Int          @id @default(autoincrement())
+  vorname        String
+  nachname       String
+  geburtsdatum   DateTime     @db.Date  // nur das Datum, keine Uhrzeit
+  rueckennummer  Int?                   // optional – nicht jeder Spieler hat eine feste Nummer
+  starkerFuss    StarkerFuss?           // optionaler starker Fuß des Spielers
+
+  erstelltAm     DateTime @default(now())
+  aktualisiertAm DateTime @updatedAt
+
+  // Verknüpfungen
+  teams                  TeamSpieler[]          // in welchen Teams ist der Spieler
+  trainingsAnwesenheiten TrainingsAnwesenheit[] // bei welchen Trainings war er dabei
+  gastAuftritte          TrainingsGast[]        // wenn er als Gast in einem anderen Team trainiert
+  spielTeilnahmen        SpielTeilnahme[]       // in welchen Spielen hat er mitgespielt
+  positionen             SpielerPosition[]      // zugeordnete Positionen (max. 3)
+  tore                   Tor[]                  @relation("TorSchuetze") // in Spielen erzielte Tore
+  vorlagen               Tor[]                  @relation("TorVorlage")  // in Spielen gegebene Vorlagen
+  platzverweise          Platzverweis[]         // erhaltene Platzverweise
+  auswechslungenRaus     Auswechslung[]         @relation("AuswechslungRaus") // als ausgewechselter Spieler
+  auswechslungenRein     Auswechslung[]         @relation("AuswechslungRein") // als eingewechselter Spieler
+
+  @@map("spieler")
+}
+
+// Verbindungstabelle Spieler <-> Team (M:N-Beziehung).
+// Ein Spieler kann zu mehreren Teams gehören, ein Team hat mehrere Spieler.
+model TeamSpieler {
+  teamId    Int
+  spielerId Int
+  inaktivAb DateTime? @db.Date // null = aktiv; gesetzt = inaktiv ab diesem Datum (z.B. Vereinswechsel)
+
+  erstelltAm DateTime @default(now())
+
+  team    Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)   // Eintrag weg wenn Team gelöscht
+  spieler Spieler @relation(fields: [spielerId], references: [id], onDelete: Cascade) // Eintrag weg wenn Spieler gelöscht
+
+  @@id([teamId, spielerId]) // Kombination aus teamId + spielerId ist der Primärschlüssel
+  @@map("team_spieler")
+}
+
+// =============================================================
+// TRAININGSEINHEIT
+// =============================================================
+
+// Eine Trainingseinheit gehört immer zu genau einem Team.
+model Trainingseinheit {
+  id             Int      @id @default(autoincrement())
+  teamId         Int
+  datum          DateTime @db.Date  // nur Datum der Einheit
+  uhrzeit        DateTime @db.Time  // Startzeit der Einheit
+  dauerMinuten   Int                // Dauer in Minuten (z.B. 90)
+  ort            String             // z.B. "Sportplatz Nord", "Sporthalle"
+  notizen        String?            // optional – freier Text für allgemeine Anmerkungen
+  inhaltsnotizen String?            // optional – Beschreibung des Trainingsinhalts
+  istKleinspielformen Boolean       @default(false) // true = Einheit besteht hauptsächlich aus Kleinspielformen
+
+  erstelltAm     DateTime @default(now())
+  aktualisiertAm DateTime @updatedAt
+
+  // Verknüpfungen
+  team         Team                          @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  anwesenheiten TrainingsAnwesenheit[]        // welche Stammspieler waren dabei
+  gaeste        TrainingsGast[]              // welche Gastspieler/Probespieler waren dabei
+  schwerpunkte  TrainingseinheitSchwerpunkt[] // welche Schwerpunkte wurden trainiert
+  techniken     TrainingseinheitTechnik[]    // welche Techniken wurden trainiert
+
+  @@map("trainingseinheiten")
+}
+
+// Anwesenheit eines Stammspielers bei einer Trainingseinheit (M:N).
+model TrainingsAnwesenheit {
+  trainingseinheitId Int
+  spielerId          Int
+
+  trainingseinheit Trainingseinheit @relation(fields: [trainingseinheitId], references: [id], onDelete: Cascade)
+  spieler          Spieler          @relation(fields: [spielerId], references: [id], onDelete: Cascade)
+
+  @@id([trainingseinheitId, spielerId])
+  @@map("trainings_anwesenheiten")
+}
+
+// Gastspieler bei einer Trainingseinheit.
+// Es gibt zwei Fälle:
+//   Fall 1: Spieler aus einem anderen Team → spielerId ist gesetzt, Probespieler-Felder sind null
+//   Fall 2: Probespieler (externe Person) → spielerId ist null, Probespieler-Felder sind gesetzt
+model TrainingsGast {
+  id                 Int @id @default(autoincrement())
+  trainingseinheitId Int
+
+  // Fall 1: bekannter Spieler aus einem anderen Team
+  spielerId Int?
+
+  // Fall 2: externer Probespieler
+  probespielerVorname  String?
+  probespielerNachname String?
+  probespielerGeburt   DateTime? @db.Date
+  probespielerVerein   String?   // aktueller Verein des Probespielers
+
+  // Verknüpfungen
+  trainingseinheit Trainingseinheit @relation(fields: [trainingseinheitId], references: [id], onDelete: Cascade)
+  spieler          Spieler?         @relation(fields: [spielerId], references: [id], onDelete: SetNull) // spielerId wird null wenn Spieler gelöscht
+
+  @@map("trainings_gaeste")
+}
+
+// =============================================================
+// TRAININGSSCHWERPUNKTE
+// =============================================================
+
+// Ein Schwerpunkt beschreibt den inhaltlichen Fokus einer Trainingseinheit (z.B. "Passspiel", "Pressing").
+// teamId = null  → globaler Schwerpunkt, für alle Teams sichtbar und verwendbar
+// teamId gesetzt → teamspezifischer Schwerpunkt, nur für dieses Team sichtbar
+model Trainingsschwerpunkt {
+  id          Int     @id @default(autoincrement())
+  bezeichnung String
+  farbe       String? // optional, CSS-Farbe z.B. "#FF5733" für farbige Darstellung in der UI
+  teamId      Int?    // null = global, gesetzt = nur für dieses Team
+
+  // Verknüpfungen
+  team               Team?                         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  trainingseinheiten TrainingseinheitSchwerpunkt[] // in welchen Einheiten wurde dieser Schwerpunkt trainiert
+
+  @@map("trainingsschwerpunkte")
+}
+
+// Verbindungstabelle Trainingseinheit <-> Schwerpunkt (M:N).
+// Eine Einheit kann mehrere Schwerpunkte haben, ein Schwerpunkt kann in mehreren Einheiten vorkommen.
+model TrainingseinheitSchwerpunkt {
+  trainingseinheitId Int
+  schwerpunktId      Int
+
+  trainingseinheit Trainingseinheit     @relation(fields: [trainingseinheitId], references: [id], onDelete: Cascade)
+  schwerpunkt      Trainingsschwerpunkt @relation(fields: [schwerpunktId], references: [id], onDelete: Cascade)
+
+  @@id([trainingseinheitId, schwerpunktId])
+  @@map("trainingseinheit_schwerpunkte")
+}
+
+// =============================================================
+// TECHNIKEN
+// =============================================================
+
+// Eine Technik beschreibt eine konkret geübte Fähigkeit (z.B. "Flanke", "Kopfball", "Dribbling").
+// Gleiches Prinzip wie Trainingsschwerpunkt: global oder teamspezifisch.
+// teamId = null  → globale Technik
+// teamId gesetzt → teamspezifische Technik
+model Technik {
+  id          Int     @id @default(autoincrement())
+  bezeichnung String
+  farbe       String? // optional, CSS-Farbe für farbige Darstellung
+
+  teamId Int? // null = global, gesetzt = nur für dieses Team
+
+  // Verknüpfungen
+  team               Team?                    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  trainingseinheiten TrainingseinheitTechnik[] // in welchen Einheiten wurde diese Technik trainiert
+
+  @@map("techniken")
+}
+
+// Verbindungstabelle Trainingseinheit <-> Technik (M:N).
+model TrainingseinheitTechnik {
+  trainingseinheitId Int
+  technikId          Int
+
+  trainingseinheit Trainingseinheit @relation(fields: [trainingseinheitId], references: [id], onDelete: Cascade)
+  technik          Technik          @relation(fields: [technikId], references: [id], onDelete: Cascade)
+
+  @@id([trainingseinheitId, technikId])
+  @@map("trainingseinheit_techniken")
+}
+
+// =============================================================
+// SPIELERPOSITIONEN
+// =============================================================
+
+// Mögliche Positionen, die Spielern zugeordnet werden können (z.B. Torwart, Stürmer).
+// Positionen sind global und werden ausschließlich von Admins verwaltet.
+model Position {
+  id          Int    @id @default(autoincrement())
+  bezeichnung String @unique        // eindeutiger Name, z.B. "Torwart", "Flügelspieler"
+  reihenfolge Int    @default(0)   // Anzeigereihenfolge in Listen/Dropdowns
+
+  spielerPositionen SpielerPosition[]
+
+  @@map("positionen")
+}
+
+// Verbindungstabelle Spieler <-> Position.
+// Ein Spieler kann max. 3 Positionen haben; prioritaet gibt die Reihenfolge an (1 = Hauptposition).
+model SpielerPosition {
+  id         Int @id @default(autoincrement())
+  spielerId  Int
+  positionId Int
+  prioritaet Int // 1, 2 oder 3
+
+  spieler  Spieler  @relation(fields: [spielerId], references: [id], onDelete: Cascade)
+  position Position @relation(fields: [positionId], references: [id], onDelete: Cascade)
+
+  // Jede Priorität darf pro Spieler nur einmal vergeben werden
+  @@unique([spielerId, prioritaet])
+  // Dieselbe Position darf einem Spieler nicht zweimal zugeordnet werden
+  @@unique([spielerId, positionId])
+
+  @@map("spieler_positionen")
+}
+
+// =============================================================
+// SPIELE
+// =============================================================
+
+// Ein Spiel gehört zu genau einem Team.
+// Ergebnis (toreHeim/toreGast) ist optional – kann erst nach dem Spiel eingetragen werden.
+model Spiel {
+  id           Int      @id @default(autoincrement())
+  teamId       Int
+  datum        DateTime @db.Date // nur Datum des Spiels
+  uhrzeit      DateTime @db.Time // Anstoßzeit
+  dauerMinuten Int               // Spieldauer in Minuten (z.B. 60 bei Jugend, 90 bei Senioren)
+  ort          String            // Spielort / Stadion
+  gegner       String            // Name des gegnerischen Teams
+  istHeimspiel Boolean           // true = Heimspiel, false = Auswärtsspiel
+
+  // Ergebnis – beide Felder null = Spiel noch nicht gespielt oder Ergebnis nicht eingetragen
+  toreHeim         Int? // Tore des eigenen Teams (bei Heimspiel) bzw. der Heimmannschaft (bei Auswärtsspiel)
+  toreGast         Int? // Tore des Gegners (bei Heimspiel) bzw. eigene Tore (bei Auswärtsspiel)
+  toreHeimHalbzeit Int? // Halbzeitergebnis Heimteam (optional)
+  toreGastHalbzeit Int? // Halbzeitergebnis Gastteam (optional)
+
+  notizen      String? // optional – z.B. Besonderheiten, Schiedsrichter-Anmerkungen
+  spielNotizen String? // optional – detaillierte Spielnotizen (getrennt von Stammdaten)
+  spielTyp     SpielTyp @default(MEISTERSCHAFT) // Art des Spiels
+
+  erstelltAm     DateTime @default(now())
+  aktualisiertAm DateTime @updatedAt
+
+  // Verknüpfungen
+  team       Team             @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  teilnahmen SpielTeilnahme[] // welche Spieler haben mitgespielt
+  tore       Tor[]            // in diesem Spiel gefallene Tore
+  platzverweise Platzverweis[] // in diesem Spiel vergabene Platzverweise
+  auswechslungen Auswechslung[] // in diesem Spiel vorgenommene Auswechslungen
+
+  @@map("spiele")
+}
+
+// Teilnahme eines Spielers an einem Spiel.
+// Erfasst ob der Spieler in der Startelf stand oder auf der Bank war, sowie die gespielte Zeit.
+// positionX/Y: Taktische Position auf dem Spielfeld in Prozent (0-100), nur bei Startelf gesetzt.
+model SpielTeilnahme {
+  id             Int           @id @default(autoincrement())
+  spielId        Int
+  spielerId      Int
+  einsatzStatus  EinsatzStatus? // Startelf oder Bank – optional, falls Status unbekannt
+  einsatzMinuten Int?           // wie viele Minuten der Spieler gespielt hat (optional)
+  positionX      Float?         // Horizontale Position auf dem Spielfeld (0-100%)
+  positionY      Float?         // Vertikale Position auf dem Spielfeld (0-100%)
+
+  // Verknüpfungen
+  spiel   Spiel   @relation(fields: [spielId], references: [id], onDelete: Cascade)
+  spieler Spieler @relation(fields: [spielerId], references: [id], onDelete: Cascade)
+
+  // Ein Spieler kann pro Spiel nur einmal eingetragen sein
+  @@unique([spielId, spielerId])
+  @@map("spiel_teilnahmen")
+}
+
+// Auswechslung in einem Spiel.
+// Erfasst welcher Spieler raus- und welcher reinkommt, optional mit Spielminute.
+model Auswechslung {
+  id            Int  @id @default(autoincrement())
+  spielId       Int
+  rausSpielerId Int
+  reinSpielerId Int
+  minute        Int? // Spielminute der Auswechslung (optional)
+
+  erstelltAm DateTime @default(now())
+
+  spiel       Spiel   @relation(fields: [spielId], references: [id], onDelete: Cascade)
+  rausSpieler Spieler @relation("AuswechslungRaus", fields: [rausSpielerId], references: [id], onDelete: Cascade)
+  reinSpieler Spieler @relation("AuswechslungRein", fields: [reinSpielerId], references: [id], onDelete: Cascade)
+
+  @@map("auswechslungen")
+}
+
+// Torschütze bei einem Spiel.
+// Entweder ein bekannter teilnehmender Spieler (spielerId gesetzt) oder Eigentor (istEigentor=true).
+// Optional kann eine Vorlage erfasst werden (vorlagenSpielerId).
+model Tor {
+  id                Int     @id @default(autoincrement())
+  spielId           Int
+  spielerId         Int?    // null wenn Eigentor (kein eigener Spieler hat getroffen)
+  vorlagenSpielerId Int?    // optional: Spieler der die Vorlage gegeben hat
+  minute            Int?    // optionale Spielminute des Tors
+  standHeim         Int?    // Spielstand Heimteam nach diesem Tor (Zwischenstand)
+  standGast         Int?    // Spielstand Gastteam nach diesem Tor (Zwischenstand)
+  istEigentor       Boolean @default(false) // true = Eigentor des Gegners
+
+  erstelltAm DateTime @default(now())
+
+  spiel           Spiel    @relation(fields: [spielId], references: [id], onDelete: Cascade)
+  spieler         Spieler? @relation("TorSchuetze", fields: [spielerId], references: [id], onDelete: SetNull)
+  vorlagenSpieler Spieler? @relation("TorVorlage", fields: [vorlagenSpielerId], references: [id], onDelete: SetNull)
+
+  @@map("tore")
+}
+
+// Platzverweis (Rote, Gelb-Rote Karte oder Zeitstrafe) bei einem Spiel.
+model Platzverweis {
+  id        Int             @id @default(autoincrement())
+  spielId   Int
+  spielerId Int
+  minute    Int?            // optionale Spielminute des Platzverweises
+  typ       PlatzverweisTyp @default(ROT) // Art des Platzverweises
+
+  erstelltAm DateTime @default(now())
+
+  spiel   Spiel   @relation(fields: [spielId], references: [id], onDelete: Cascade)
+  spieler Spieler @relation(fields: [spielerId], references: [id], onDelete: Cascade)
+
+  @@map("platzverweise")
+}
+
+// =============================================================
+// ENUMS
+// =============================================================
+
+// Starker Fuß eines Spielers
+enum StarkerFuss {
+  RECHTS
+  LINKS
+  BEIDFUESSIG
+}
+
+// Status eines Spielers im Kader eines Spiels
+enum EinsatzStatus {
+  STARTELF // Spieler steht in der Startaufstellung
+  BANK     // Spieler sitzt auf der Auswechselbank
+}
+
+// Typ eines Platzverweises
+enum PlatzverweisTyp {
+  ROT       // direkte Rote Karte
+  ROTGELB   // Gelb-Rote Karte (zweite Gelbe)
+  ZEITSTRAFE // zeitlich begrenzte Feldverweisung (z.B. im Jugendbereich)
+}
+
+// Art des Spiels
+enum SpielTyp {
+  MEISTERSCHAFT // reguläres Ligaspiel
+  POKAL         // Pokalspiel
+  FREUNDSCHAFT  // Freundschaftsspiel / Testspiel
+  SONSTIGES     // sonstiges Spiel
+}

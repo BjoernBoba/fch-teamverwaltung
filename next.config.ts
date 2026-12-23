@@ -1,9 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  experimental: {
+    agentUpgrade: "security",
+  },
+  // cacheComponents und partialPrefetching deaktiviert – die App ist vollständig
+  // dynamisch (Session-basiert) und verträgt sich nicht mit statischem Vorrendern
   turbopack: {
     rules: {
       "*.css": {
